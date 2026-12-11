@@ -1,7 +1,7 @@
 // Builds the classroom file: ONE self-contained HTML page with the code, styles and
 // practice workbooks inside it (no business records: it opens the viewer's own Excel). It opens by double-click (file://), needs no server and no
-// internet. Its Content-Security-Policy allows one address only — Google's Gemini API,
-// for "Analyse with Gemini" with the viewer's own key.
+// internet. Its Content-Security-Policy allows Google's Gemini API (the viewer's own
+// key) and Google Contacts and Tasks for the CRM (the viewer's own sign-in), nothing else.
 //
 //   dist/business-dashboard-demo.html   the file to hand out / open in class
 //   dist/site/index.html                the same page, ready for static hosting
@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { siteConfigFromEnv, siteConfigModule, describeSiteConfig } from './site-config.js';
 import { GEMINI_HOST } from '../src/briefs/gemini.js';
+import { PEOPLE_HOST, TASKS_HOST } from '../src/crm/google.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = p => path.join(root, 'src', p);
@@ -47,7 +48,7 @@ export async function buildHtml(config = siteConfigFromEnv()) {
   // The browser hashes exactly what sits between <script> and </script>, newline included.
   const scriptBody = `\n${js}`;
   const scriptHash = createHash('sha256').update(scriptBody, 'utf8').digest('base64');
-  const csp = `default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src data:; connect-src ${GEMINI_HOST}; font-src 'none'; base-uri 'none'; form-action 'none'`;
+  const csp = `default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src data:; connect-src ${GEMINI_HOST} ${PEOPLE_HOST} ${TASKS_HOST}; font-src 'none'; base-uri 'none'; form-action 'none'`;
 
   const replaceOnce = (pattern, value, what) => {
     if (!pattern.test(html)) throw new Error(`build: could not find ${what} in src/index.html`);

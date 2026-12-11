@@ -10,7 +10,7 @@ export function renderAbout() {
   const root = h('div', {}, pageHead(tl('About this dashboard')));
   add(root, h('div', { class: 'card' }, t('h2', tr('What this is')),
     t('p', tr('A small-business dashboard for your own Excel workbook. It has no data of its own: open your workbook, and the figures, tasks and calendar are calculated from your records on this computer. A workbook in another layout is matched once with "Match your columns".')),
-    t('p', tr('It needs no account, no sign-in and no internet connection. Your Excel file is never uploaded. Only the optional AI features ("Analyse with Gemini" and "Ask AI") go online, with your own key.'), 'small ink2')));
+    t('p', tr('It needs no account, no sign-in and no internet connection. Your Excel file is never uploaded. Only the optional AI features ("Analyse with Gemini" and "Ask AI") and the CRM Google buttons go online, with your own key or sign-in.'), 'small ink2')));
 
   add(root, h('div', { class: 'card' }, t('h2', tr('How to use it')),
     h('ol', { class: 'steps' },
@@ -21,6 +21,10 @@ export function renderAbout() {
       t('li', tr('Open AI analysis to ask Gemini about the numbers, with your own free key.')),
       t('li', tr('Open Ask AI to chat about your business: Gemini works the figures out with the dashboard\'s own calculations.'))),
     h('button', { class: 'btn', onclick: pickExcel }, tl('Choose an Excel file…'))));
+
+  add(root, h('div', { class: 'card' }, t('h2', tr('CRM')),
+    t('p', tr('Contacts in your own groups, spoken service records, and appointments that can become Google Tasks. It works without an Excel file. Your contacts are kept in this browser only, so download a backup regularly.')),
+    t('p', tr('It goes online only when you press a Google button (reading your Google Contacts, writing your Google Tasks) or use voice input, which your browser recognises on its own service.'), 'small ink2')));
 
   const saving = view.persistent
     ? tr('Your Excel, task decisions, notes, AI analysis, Ask AI conversations, language and Gemini key are saved in this browser on this device. They are not a backup, not shared with anyone and not synchronised to other devices. Clearing browser data, a private window, or a different browser or computer starts from the beginning.')

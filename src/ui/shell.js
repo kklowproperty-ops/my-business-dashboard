@@ -6,6 +6,7 @@ import { view, scenario, openTasks, labelTl, businessName, defaultFilters, absen
 import { navigate, rerender } from './router.js';
 import { bilingual } from './components.js';
 import { icon } from './icons.js';
+import { dueAppointments } from './pages/crm.js';
 import { pickExcel, forgetExcel, restoreWorkbook } from './pages/excel.js';
 import { formatDate } from '../core/dates.js';
 import { setLocale, getLocale, tr, tl } from '../i18n/i18n.js';
@@ -14,6 +15,7 @@ import { PREFIX } from '../storage/local-state.js';
 // Menu entries: page id → English name (translated with tl, or the business's own label).
 const NAV = [
   ['overview', () => tl('Overview')],
+  ['crm', () => tl('CRM')],
   ['sales', () => labelTl('sales', 'Sales')],
   ['customers', () => labelTl('customers', 'Customers')],
   ['payments', () => labelTl('payments', 'Payments')],
@@ -30,7 +32,7 @@ const PAGE_SHEET = { customers: 'Customers', payments: 'Payments', stock: 'Stock
 
 export function initShell() {
   const nav = $('#nav');
-  for (const [id] of NAV) add(nav, h('a', { href: `#${id}`, 'data-page': id }, icon(id), h('span', { class: 'nav-label' }), id === 'tasks' ? h('span', { class: 'count', id: 'nav-tasks-count' }) : null));
+  for (const [id] of NAV) add(nav, h('a', { href: `#${id}`, 'data-page': id }, icon(id), h('span', { class: 'nav-label' }), id === 'tasks' ? h('span', { class: 'count', id: 'nav-tasks-count' }) : id === 'crm' ? h('span', { class: 'count', id: 'nav-crm-count' }) : null));
   add(nav, h('div', { class: 'sidenav-foot small muted' }, icon('lock'), h('span', { id: 'nav-foot' })));
   // Small screens: the menu slides over the page; a backdrop click, a link or Escape closes it.
   const backdrop = h('div', { class: 'nav-backdrop', hidden: true });
@@ -68,19 +70,22 @@ export function refreshShell() {
   }
   const open = scenario()?.ok ? openTasks().length : 0;
   $('#nav-tasks-count').textContent = open ? String(open) : '';
-  $('#nav-foot').textContent = tr('Your own Excel · no sign-in · stays in this browser unless you use Gemini');
+  const due = dueAppointments().length;
+  $('#nav-crm-count').textContent = due ? String(due) : '';
+  $('#nav-foot').textContent = tr('Your own data · stays in this browser unless you use Gemini, Google or voice input');
   renderBanner();
 }
 
 function renderRibbon() {
   const r = $('#ribbon'); r.textContent = '';
-  add(r, h('strong', {}, tr('Your own Excel')), ' · ', tr('Read on this computer only; nothing is uploaded.'), ' ',
+  add(r, ...(view.page === 'crm' ? [h('strong', {}, tr('Your own contacts')), ' · ', tr('Kept on this device; sent to Google only when you press a Google button.')] : [h('strong', {}, tr('Your own Excel')), ' · ', tr('Read on this computer only; nothing is uploaded.')]), ' ',
     view.persistent ? tr('Your changes are saved only in this browser.') : tr('Your changes are not saved in this browser.'), ' ',
     h('a', { href: '#about' }, tr('About this dashboard')));
 }
 
 function renderScenarioBar() {
   const bar = $('#scenario-bar'); bar.textContent = '';
+  if (view.page === 'crm') return; // the CRM does not use the Excel
   const s = scenario();
   if (!s) { add(bar, h('button', { class: 'btn primary small', onclick: pickExcel }, tl('Choose an Excel file…'))); return; }
   add(bar, h('span', { class: 'scn-file', title: tr('Read {0}', new Date(s.source.loadedAt).toLocaleString()) }, icon('file'), t('span', s.source.fileName)),
@@ -98,6 +103,7 @@ function renderBanner() {
     add(b, tr('This browser does not allow the page to save anything ({0}). The dashboard still works, but changes are lost when you close or reload the page.', view.storageReason || tr('blocked')));
     return;
   }
+  if (view.page === 'crm') return;
   // Say what the file lacks or where records do not line up.
   const warnings = scenario()?.ok ? scenario().issues.filter(i => i.level === 'warning') : [];
   if (warnings.length) {

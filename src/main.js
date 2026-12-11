@@ -1,7 +1,8 @@
 // Business Dashboard Starter — entry point. The dashboard shows the viewer's own Excel
 // workbook (there is no built-in data); until one is opened, pages show how to open it.
-// No sign-in, no server. The only network access is Gemini ("Analyse with Gemini" and
-// "Ask AI", through src/briefs/gemini.js), with the viewer's own key.
+// No server. The only network access is Gemini ("Analyse with Gemini" and "Ask AI", through
+// src/briefs/gemini.js) with the viewer's own key, and the CRM's Google Contacts and Tasks
+// (src/crm/google.js) with the viewer's own sign-in. The CRM page works without an Excel.
 
 import { setLocale, tr, tl } from './i18n/i18n.js';
 import { openStorage, createStateStore, adoptSharedSettings } from './storage/local-state.js';
@@ -19,6 +20,9 @@ import { renderCalendar } from './ui/pages/calendar.js';
 import { renderBrief } from './ui/pages/brief.js';
 import { renderChat } from './ui/pages/chat.js';
 import { renderAbout } from './ui/pages/about.js';
+import { renderCrm, afterSignIn } from './ui/pages/crm.js';
+import { createCrmStore } from './crm/store.js';
+import { finishSignIn } from './crm/google.js';
 import { renderExcelStart, restoreWorkbook, pickExcel, forgetExcel, pendingMatch, renderMatchPage } from './ui/pages/excel.js';
 
 // If the records fail their checks (for example after replacing the data), show the
@@ -44,6 +48,7 @@ function boot() {
   // Keys are per site now (local-state.js): keep the Gemini key and language an earlier version saved.
   if (persistent) adoptSharedSettings(storage);
   view.store = createStateStore(storage);
+  view.crm = createCrmStore(storage);
   view.persistent = persistent;
   view.storageReason = reason;
   const prefs = view.store.prefs();
@@ -53,6 +58,7 @@ function boot() {
   view.day = 'day1';
 
   registerPage('overview', guarded(renderOverview));
+  registerPage('crm', renderCrm);
   registerPage('sales', guarded(renderSales));
   registerPage('customers', guarded(renderCustomers));
   registerPage('payments', guarded(renderPayments));
@@ -64,6 +70,8 @@ function boot() {
   registerPage('about', renderAbout);
 
   initShell();
+  const signIn = finishSignIn(); // Google sending the viewer back to the CRM
+  if (signIn) afterSignIn(signIn);
   onBeforeRender(refreshShell);
   window.addEventListener('hashchange', () => navigate(location.hash.slice(1) || 'overview'));
   navigate(location.hash.slice(1) || 'overview', { focus: false });

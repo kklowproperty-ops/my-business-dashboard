@@ -8,6 +8,11 @@ dist/
 *credentials*.json
 *service-account*.json
 
+# Contact exports and CRM backups: real people's names and numbers
+*.vcf
+contacts*.csv
+kk-crm-*.json
+
 # Local scratch files
 *.tmp.*
 *.log

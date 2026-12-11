@@ -12,6 +12,7 @@ import { getLocale } from '../i18n/i18n.js';
 
 export const view = {
   store: null,            // storage/local-state.js store
+  crm: null,              // crm/store.js store (contacts, service records, appointments)
   persistent: true,       // false when the browser does not allow saving
   storageReason: '',
   businessId: MY_EXCEL,   // the one business: the viewer's own Excel

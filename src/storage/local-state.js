@@ -28,6 +28,10 @@
 //     — "Ask AI" conversations (briefs/chat.js), newest first, the last 30. Deleted one by one on
 //       the Ask AI page, or all with "Forget this file". Reset keeps them.
 //
+//   bd-starter.v1.crm                   { version, groups, contacts, records, appointments, client_id }
+//     — the CRM (crm/store.js). Not touched by "Forget this file" or Reset.
+// For one tab only (sessionStorage): bd-starter.v1.google.pass, the Google sign-in (crm/google.js).
+//
 // One prefix per site. GitHub Pages serves every repository of an account from one address
 // (name.github.io/shop-a/, name.github.io/shop-b/) and a browser keeps one storage per address,
 // so without the site's folder in the keys two copies of this dashboard would share one Excel.
