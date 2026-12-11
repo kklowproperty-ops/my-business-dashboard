@@ -1,6 +1,6 @@
 // Google for the CRM: reading the viewer's contacts and writing their Google Tasks, with
 // their own sign-in. Besides src/briefs/gemini.js this is the only file that goes online,
-// and only after the viewer presses a Google button.
+// and only after the viewer presses a Google button or has switched on the daily import.
 //
 // Sign-in is a full-page trip to Google and back (OAuth for pages without a server): Google
 // returns a pass in the address after "#", valid for about an hour. It is kept for this tab
@@ -32,14 +32,19 @@ export class GoogleError extends Error {
 
 // ---- sign-in ----
 export const redirectUri = (loc = location) => loc.origin + loc.pathname;
-export function signInUrl({ clientId, redirect, state }) {
-  const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'token', scope: `${CONTACTS_SCOPE} ${TASKS_SCOPE}`, state, prompt: 'select_account' });
+// silent: Google answers at once without showing anything; it refuses when the viewer has to act.
+export function signInUrl({ clientId, redirect, state, silent = false, account = '' }) {
+  const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirect, response_type: 'token', scope: `${CONTACTS_SCOPE} ${TASKS_SCOPE}`, state, prompt: silent ? 'none' : 'select_account', ...(account ? { login_hint: account } : {}) });
   return `${ACCOUNTS}/o/oauth2/v2/auth?${q}`;
 }
-export function startSignIn(clientId) {
+// back: for a silent sign-in, the page (#tasks…) to return to.
+export function startSignIn(clientId, { silent = false, account = '', back = '' } = {}) {
   const state = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-  try { session().setItem(`${SESSION}.state`, state); } catch { throw new GoogleError('storage'); }
-  location.assign(signInUrl({ clientId, redirect: redirectUri(), state }));
+  try {
+    session().setItem(`${SESSION}.state`, state);
+    if (silent) session().setItem(`${SESSION}.back`, back || '#overview'); else session().removeItem(`${SESSION}.back`);
+  } catch { throw new GoogleError('storage'); }
+  location.assign(signInUrl({ clientId, redirect: redirectUri(), state, silent, account }));
 }
 // Reads what Google put after "#". null when the address is an ordinary page (#crm…).
 export function readReturn(hash, expectedState, now = Date.now()) {
@@ -54,15 +59,16 @@ export function readReturn(hash, expectedState, now = Date.now()) {
 }
 // On start-up: finish a sign-in if this page load is Google sending the viewer back.
 export function finishSignIn() {
-  let expected = '';
-  try { expected = session().getItem(`${SESSION}.state`) || ''; } catch { /* blocked */ }
+  let expected = '', back = '';
+  try { expected = session().getItem(`${SESSION}.state`) || ''; back = session().getItem(`${SESSION}.back`) || ''; } catch { /* blocked */ }
   const r = readReturn(location.hash, expected);
   if (!r) return null;
-  history.replaceState(null, '', '#crm'); // the pass must not stay in the address bar or history
+  if (back) r.auto = true;
+  history.replaceState(null, '', /^#[a-z]+$/.test(back) ? back : '#crm'); // the pass must not stay in the address bar or history
   try {
-    session().removeItem(`${SESSION}.state`);
+    session().removeItem(`${SESSION}.state`); session().removeItem(`${SESSION}.back`);
     if (r.pass) session().setItem(`${SESSION}.pass`, JSON.stringify(r.pass));
-  } catch { return { error: 'storage' }; }
+  } catch { return { error: 'storage', ...(back ? { auto: true } : {}) }; }
   return r;
 }
 function pass() {

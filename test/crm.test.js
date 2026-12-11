@@ -220,6 +220,26 @@ test('Google requests: create, update, make again, delete, page through contacts
   assert.equal(box.getItem(`${PREFIX}.google.pass`), null, 'an expired pass is thrown away');
 });
 
+test('daily import: off until switched on, silent sign-in, deleted contacts stay away', () => {
+  assert.deepEqual(blankCrm().daily, { on: false, account: '', tried: '', done: '' });
+  assert.deepEqual(cleanCrm({ version: 1, daily: { on: 'yes', account: 'x', tried: 'soon', done: 5 } }).daily, blankCrm().daily);
+  const q = o => new URL(signInUrl({ clientId: 'id', redirect: 'https://example.test/', state: 's', ...o })).searchParams;
+  assert.deepEqual([q({}).get('prompt'), q({}).has('login_hint')], ['select_account', false]);
+  assert.deepEqual([q({ silent: true, account: 'demo@example.com' }).get('prompt'), q({ silent: true, account: 'demo@example.com' }).get('login_hint')], ['none', 'demo@example.com']);
+  assert.deepEqual(readReturn('#state=s1&error=interaction_required', 's1'), { error: 'google' });
+
+  const s = filled(), list = contactsFromCsv(CSV).contacts;
+  s.setDaily({ on: true, account: 'demo@example.com', tried: '2030-01-01' });
+  s.deleteContact(who(s.read().contacts, 'Demo Aminah').id);
+  const other = filled(); other.setDaily({ on: false, account: 'other@example.com' });
+  s.setDaily({ done: '2030-01-01' });
+  assert.equal(s.importContacts(list, { skipRemoved: true }).added, 0);
+  assert.deepEqual(s.read().daily, { on: true, account: 'demo@example.com', tried: '2030-01-01', done: '2030-01-01' });
+  assert.equal(s.importContacts(list).added, 1, 'a file chosen by hand brings them back');
+  s.restore(other.read());
+  assert.equal(s.read().daily.account, 'demo@example.com', 'a backup does not change this device\'s switch');
+});
+
 test('built-in group names and record types are translated', () => {
   assert.deepEqual([...DEFAULT_GROUPS.map(g => g[1]), ...RULE_GROUPS.map(g => g[1]), ...RECORD_KINDS].filter(k => !(k in ZH)), []);
 });

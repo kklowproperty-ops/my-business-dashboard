@@ -78,7 +78,7 @@ export function refreshShell() {
 
 function renderRibbon() {
   const r = $('#ribbon'); r.textContent = '';
-  add(r, ...(view.page === 'crm' ? [h('strong', {}, tr('Your own contacts')), ' · ', tr('Kept on this device; sent to Google only when you press a Google button.')] : [h('strong', {}, tr('Your own Excel')), ' · ', tr('Read on this computer only; nothing is uploaded.')]), ' ',
+  add(r, ...(view.page === 'crm' ? [h('strong', {}, tr('Your own contacts')), ' · ', tr('Kept on this device. Google is used only for what you press or switch on.')] : [h('strong', {}, tr('Your own Excel')), ' · ', tr('Read on this computer only; nothing is uploaded.')]), ' ',
     view.persistent ? tr('Your changes are saved only in this browser.') : tr('Your changes are not saved in this browser.'), ' ',
     h('a', { href: '#about' }, tr('About this dashboard')));
 }

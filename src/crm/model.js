@@ -45,7 +45,7 @@ const isId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(v);
 export const isTime = v => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
 export function blankCrm() {
-  return { version: CRM_VERSION, groups: DEFAULT_GROUPS.map(([id]) => ({ id, name: '' })), contacts: [], records: [], appointments: [], client_id: '', rules: DEFAULT_RULES.map(r => ({ ...r })) };
+  return { version: CRM_VERSION, groups: DEFAULT_GROUPS.map(([id]) => ({ id, name: '' })), contacts: [], records: [], appointments: [], client_id: '', rules: DEFAULT_RULES.map(r => ({ ...r })), daily: { on: false, account: '', tried: '', done: '' }, removed: [] };
 }
 
 function cleanContact(c, groupIds) {
@@ -80,6 +80,8 @@ const uniqueById = list => [...new Map(list.filter(Boolean).map(x => [x.id, x]))
 // Google's "OAuth client ID" names this site to Google. It is public, not a password.
 export const isClientId = v => typeof v === 'string' && /^\d{5,30}-[a-z0-9]{10,60}\.apps\.googleusercontent\.com$/.test(v);
 
+export const isEmail = v => typeof v === 'string' && v.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
 export function cleanCrm(raw) {
   const out = blankCrm();
   if (!raw || typeof raw !== 'object' || raw.version !== CRM_VERSION) return out;
@@ -97,6 +99,10 @@ export function cleanCrm(raw) {
   out.records = uniqueById(list('records').map(cleanRecord)).filter(r => people.has(r.contact_id));
   out.appointments = uniqueById(list('appointments').map(cleanAppointment)).filter(a => people.has(a.contact_id));
   out.client_id = isClientId(raw.client_id) ? raw.client_id : '';
+  // Daily import from Google on this device: the last day it was tried and the last day it worked.
+  const d = raw.daily || {}, day = v => (isIsoDate(v) ? v : '');
+  out.daily = { on: d.on === true, account: isEmail(d.account) ? d.account : '', tried: day(d.tried), done: day(d.done) };
+  out.removed = texts(raw.removed, 300, 5000);
   if (Array.isArray(raw.rules)) {
     out.rules = raw.rules.map(r => ({ word: line(r?.word, 40), group: r?.group })).filter(r => r.word && (ids.has(r.group) || builtInName(r.group))).slice(0, 100);
   }
@@ -268,6 +274,8 @@ const matchKeys = c => {
   const handles = [...c.phones.map(phoneKey), c.email.toLowerCase()].filter(Boolean);
   return (handles.length ? handles : ['']).map(x => `${nameKey(c.name)}|${x}`);
 };
+// How a deleted contact is recognised, so that Google does not bring it back (crm.removed).
+export const removedKeys = c => [c.google_id, ...matchKeys(c).filter(k => !k.endsWith('|'))].filter(Boolean);
 export function contactFinder(contacts) {
   const byGoogle = new Map(), byKey = new Map();
   const remember = c => {
@@ -283,7 +291,9 @@ export function contactFinder(contacts) {
 }
 
 // Adds an import to the contacts. Groups, notes and service records the viewer made are kept.
-export function mergeImport(crm, incoming, now = new Date().toISOString()) {
+// skipRemoved: contacts deleted here stay away (reading from Google); a chosen file brings them back.
+export function mergeImport(crm, incoming, { now = new Date().toISOString(), skipRemoved = false } = {}) {
+  const removed = new Set(skipRemoved ? crm.removed : []);
   const contacts = crm.contacts.map(c => ({ ...c }));
   const finder = contactFinder(contacts);
   const ids = new Set(crm.groups.map(g => g.id));
@@ -300,6 +310,7 @@ export function mergeImport(crm, incoming, now = new Date().toISOString()) {
     const c = cleanContact({ ...raw, id: newId('c'), group: OTHERS, created_at: now, updated_at: now }, ids);
     if (!c) continue;
     const old = finder.find(c);
+    if (!old && removedKeys(c).some(k => removed.has(k))) continue;
     if (!old) {
       place(c);
       contacts.push(c); finder.remember(c); count.added++;
@@ -344,7 +355,7 @@ export function mergeBackup(crm, backup) {
   };
   return cleanCrm({
     version: CRM_VERSION, groups, contacts: [...contacts.values()], records: join(crm.records, other.records),
-    appointments: join(crm.appointments, other.appointments), client_id: crm.client_id || other.client_id,
+    appointments: join(crm.appointments, other.appointments), client_id: crm.client_id || other.client_id, daily: crm.daily, removed: crm.removed,
     rules: JSON.stringify(crm.rules) === JSON.stringify(DEFAULT_RULES) ? other.rules : crm.rules,
   });
 }

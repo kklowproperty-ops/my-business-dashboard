@@ -6,7 +6,7 @@ import { pageHead, tile } from '../components.js';
 import { view } from '../view-state.js';
 import { rerender } from '../router.js';
 import { formatDate, isIsoDate } from '../../core/dates.js';
-import { builtInName, applyRules, OTHERS, RECORD_KINDS, REMIND_DAYS, localNow, phoneKey, contactsFromFile, contactsFromPeople, appointmentState, remindDate, isDue, byWhen, isClientId, isTime } from '../../crm/model.js';
+import { builtInName, applyRules, OTHERS, RECORD_KINDS, REMIND_DAYS, localNow, phoneKey, contactsFromFile, contactsFromPeople, appointmentState, remindDate, isDue, byWhen, isClientId, isEmail, isTime } from '../../crm/model.js';
 import { isConnected, startSignIn, disconnect, fetchContacts, saveTask, deleteTask, redirectUri, whatsappLink, calendarLink, GOOGLE_CONTACTS_PAGE, GOOGLE_TASKS_PAGE, GOOGLE_CONSOLE_PAGE } from '../../crm/google.js';
 import { VOICE_LANGUAGES, voiceSupported, dictate } from '../../crm/voice.js';
 import { tr, tl, getLocale } from '../../i18n/i18n.js';
@@ -50,9 +50,59 @@ const googleFailed = e => { console.error(e); toast(googleMessage(e.code), { err
 
 // Called once at start-up with the result of a Google sign-in (src/main.js).
 export function afterSignIn(result) {
+  if (result.auto) { if (result.error) dailyFailed(); else runDailyImport(); return; }
   ui.tab = 'setup';
   if (result.error) toast(googleMessage(result.error), { error: true, ms: 8000 });
-  else toast(tr('Google is connected for about an hour.'));
+  else {
+    toast(tr('Google is connected for about an hour.'));
+    if (dailyMissed()) runDailyImport();
+  }
+}
+
+// ---- daily import from Google ----
+// A page without a server cannot work while it is closed, so this runs the first time the
+// dashboard is opened each day: a quick trip to Google and back, then the new contacts.
+const dailyMissed = () => crm().daily.on && crm().daily.done !== localNow().date;
+const dailyFailed = () => toast(tr('Today\'s automatic import needs you: open CRM and press Connect Google.'), { error: true, ms: 9000 });
+
+export function startDailyImport() {
+  const s = crm(), today = localNow().date;
+  if (!s.daily.on || !s.client_id || s.daily.tried === today || navigator.onLine === false || !/^https?:$/.test(location.protocol)) return;
+  // Written down first and read back: whatever happens, it is tried once a day and cannot loop.
+  if (!view.crm.setDaily({ tried: today }) || crm().daily.tried !== today) return;
+  if (isConnected()) { runDailyImport(); return; }
+  try { startSignIn(s.client_id, { silent: true, account: s.daily.account, back: location.hash }); } catch (e) { console.error(e); dailyFailed(); }
+}
+
+async function runDailyImport() {
+  try {
+    const { people, labels } = await fetchContacts();
+    const r = view.crm.importContacts(contactsFromPeople(people, labels), { skipRemoved: true });
+    if (!r) { saved(false); return; }
+    view.crm.setDaily({ tried: localNow().date, done: localNow().date });
+    toast(r.added || r.updated ? tr('Daily import: {0} new contact(s), {1} updated.', r.added, r.updated) : tr('Daily import: no new contacts today.'), { ms: 6000 });
+    // Show them, unless the viewer is already busy with something.
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
+    if (view.page === 'crm' && !typing && !document.querySelector('#modal-root')?.childElementCount) rerender();
+  } catch (e) { console.error(e); if (e.code === 'signin') dailyFailed(); else googleFailed(e); }
+}
+
+function dailyCard(on) {
+  const s = crm(), d = s.daily;
+  const account = h('input', { type: 'text', inputmode: 'email', value: d.account, placeholder: 'name@gmail.com', autocomplete: 'off' });
+  const box = h('input', { type: 'checkbox', checked: d.on, disabled: !d.on && !on, onchange: () => {
+    const email = account.value.trim();
+    if (box.checked && !isEmail(email)) { box.checked = false; toast(tr('Please enter the Gmail address your phone contacts are kept in.'), { error: true }); account.focus(); return; }
+    if (!saved(view.crm.setDaily({ on: box.checked, account: email }))) { box.checked = d.on; return; }
+    rerender();
+    if (box.checked) runDailyImport();
+  } });
+  return h('div', { class: 'crm-appt' }, h('label', { class: 'row crm-check' }, box, h('b', {}, tr('Import new contacts every day'))),
+    t('p', tr('The first time you open this dashboard each day, it reads Google Contacts and adds the new ones, sorted by your name rules. It cannot run while the dashboard is closed. Contacts you deleted here are not added again.'), 'small'),
+    field(tr('Gmail address of your contacts'), account),
+    t('p', d.done ? tr('Last automatic import: {0}', formatDate(d.done)) : tr('No automatic import yet.'), 'small muted'),
+    !d.on && !on ? t('p', tr('Connect Google first, then switch this on.'), 'small muted') : null,
+    t('p', tr('While your Google project is in "Testing", Google asks you to approve again about every 7 days: press Connect Google then.'), 'small muted'));
 }
 
 export function renderCrm() {
@@ -63,6 +113,10 @@ export function renderCrm() {
     add(root, h('div', { class: 'banner warning' }, h('b', {}, tr('{0} appointment(s) need attention', due.length)),
       h('ul', { class: 'small crm-due' }, ...due.slice(0, 4).map(a => h('li', {}, h('a', { href: '#crm', onclick: e => { e.preventDefault(); contactDrawer(a.contact_id); } }, `${when(a)} · ${a.title} · ${contactOf(a.contact_id)?.name || ''}`), ' ', stateChip(a)))),
       due.length > 4 ? t('p', tr(' (+{0} more)', due.length - 4), 'small') : null));
+  }
+  if (dailyMissed() && s.daily.tried === localNow().date && !isConnected()) {
+    add(root, h('div', { class: 'banner warning' }, h('b', {}, tr('Today\'s automatic import has not run.')), ' ',
+      h('button', { class: 'btn small', onclick: () => { try { startSignIn(s.client_id, { account: s.daily.account }); } catch (e) { googleFailed(e); } } }, tl('Connect Google'))));
   }
   const tabs = [
     ['contacts', tr('Contacts'), s.contacts.length],
@@ -412,8 +466,8 @@ function pickFile(accept, use) {
   document.body.append(input); input.click();
 }
 
-function imported(list) {
-  const r = view.crm.importContacts(list);
+function imported(list, options) {
+  const r = view.crm.importContacts(list, options);
   if (!r) { toast(tr('Could not save in this browser. The change was not kept.'), { error: true, ms: 7000 }); return; }
   toast(tr('{0} contact(s) added, {1} updated, {2} already here.', r.added, r.updated, r.same), { ms: 7000 });
   Object.assign(ui, { tab: 'contacts', group: '', unsorted: r.added > 0, query: '', shown: PAGE }); ui.selected.clear();
@@ -432,7 +486,7 @@ async function importGoogle() {
   try {
     const { people, labels } = await fetchContacts();
     ui.busy = '';
-    imported(contactsFromPeople(people, labels));
+    imported(contactsFromPeople(people, labels), { skipRemoved: true });
   } catch (e) { ui.busy = ''; googleFailed(e); rerender(); }
 }
 
@@ -465,6 +519,7 @@ function setupTab() {
       ? [h('button', { class: 'btn primary', disabled: !!ui.busy, onclick: importGoogle }, tl('Read my Google Contacts')), ext(GOOGLE_TASKS_PAGE, tl('Google Tasks ↗'), 'btn'), h('button', { class: 'btn ghost', onclick: () => { disconnect(); rerender(); } }, tl('Disconnect'))]
       : h('button', { class: 'btn primary', disabled: !s.client_id || !web, onclick: () => { try { startSignIn(s.client_id); } catch (e) { googleFailed(e); } } }, tl('Connect Google'))),
     t('p', tr('Google Tasks keeps only the date, not the time. The time is written in the task title; for a reminder at an exact time, press Google Calendar on the appointment and save it there.'), 'small muted'),
+    dailyCard(on),
     h('details', { open: !s.client_id }, h('summary', {}, tr('One-time setup (about 10 minutes)')),
       steps([tr('In Google Cloud, make a project and switch on two APIs: People API and Google Tasks API.'), ' ', ext(GOOGLE_CONSOLE_PAGE, tl('Google Cloud ↗'), '')],
         tr('In Google Auth Platform, set the audience to External and add your own Gmail as a test user.'),

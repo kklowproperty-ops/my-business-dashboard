@@ -3,7 +3,7 @@
 // the state it is unencrypted, per browser and per site, and never uploaded by the page.
 
 import { PREFIX } from '../storage/local-state.js';
-import { cleanCrm, OTHERS, newId, mergeImport, mergeBackup, applyRules, isClientId } from './model.js';
+import { cleanCrm, OTHERS, newId, mergeImport, mergeBackup, applyRules, removedKeys, isClientId } from './model.js';
 
 export function createCrmStore(storage, prefix = PREFIX) {
   const key = `${prefix}.crm`;
@@ -34,7 +34,8 @@ export function createCrmStore(storage, prefix = PREFIX) {
     },
     deleteContact(id) {
       const s = read(), others = x => x.contact_id !== id;
-      return write({ ...s, contacts: s.contacts.filter(c => c.id !== id), records: s.records.filter(others), appointments: s.appointments.filter(others) });
+      const gone = s.contacts.filter(c => c.id === id).flatMap(removedKeys);
+      return write({ ...s, removed: [...gone, ...s.removed], contacts: s.contacts.filter(c => c.id !== id), records: s.records.filter(others), appointments: s.appointments.filter(others) });
     },
     // A service record and its appointment are saved together or not at all.
     saveRecord(record, appointment = null) {
@@ -61,7 +62,8 @@ export function createCrmStore(storage, prefix = PREFIX) {
     // Puts every contact whose name fits a rule into that rule's group.
     applyRules() { const r = applyRules(read()); return write(r.crm) ? r : null; },
     setRules(rules) { return write({ ...read(), rules }); },
-    importContacts(list) { const r = mergeImport(read(), list); return write(r.crm) ? r : null; },
+    setDaily(patch) { const s = read(); return write({ ...s, daily: { ...s.daily, ...patch } }); },
+    importContacts(list, options) { const r = mergeImport(read(), list, options); return write(r.crm) ? r : null; },
     restore(backup) { return write(mergeBackup(read(), backup)); },
     setClientId(id) { return !id || isClientId(id) ? write({ ...read(), client_id: id }) : false; },
     clear() { try { storage.removeItem(key); return true; } catch { return false; } },

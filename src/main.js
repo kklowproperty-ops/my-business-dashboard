@@ -20,7 +20,7 @@ import { renderCalendar } from './ui/pages/calendar.js';
 import { renderBrief } from './ui/pages/brief.js';
 import { renderChat } from './ui/pages/chat.js';
 import { renderAbout } from './ui/pages/about.js';
-import { renderCrm, afterSignIn } from './ui/pages/crm.js';
+import { renderCrm, afterSignIn, startDailyImport } from './ui/pages/crm.js';
 import { createCrmStore } from './crm/store.js';
 import { finishSignIn } from './crm/google.js';
 import { renderExcelStart, restoreWorkbook, pickExcel, forgetExcel, pendingMatch, renderMatchPage } from './ui/pages/excel.js';
@@ -75,6 +75,7 @@ function boot() {
   onBeforeRender(refreshShell);
   window.addEventListener('hashchange', () => navigate(location.hash.slice(1) || 'overview'));
   navigate(location.hash.slice(1) || 'overview', { focus: false });
+  if (!signIn) startDailyImport(); // once a day, only when the viewer switched it on in the CRM
 }
 
 boot();

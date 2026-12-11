@@ -24,7 +24,7 @@ export function renderAbout() {
 
   add(root, h('div', { class: 'card' }, t('h2', tr('CRM')),
     t('p', tr('Contacts in your own groups, spoken service records, and appointments that can become Google Tasks. It works without an Excel file. Your contacts are kept in this browser only, so download a backup regularly.')),
-    t('p', tr('It goes online only when you press a Google button (reading your Google Contacts, writing your Google Tasks) or use voice input, which your browser recognises on its own service.'), 'small ink2')));
+    t('p', tr('It goes online only when you press a Google button (reading your Google Contacts, writing your Google Tasks), switch on the daily import, or use voice input, which your browser recognises on its own service.'), 'small ink2')));
 
   const saving = view.persistent
     ? tr('Your Excel, task decisions, notes, AI analysis, Ask AI conversations, language and Gemini key are saved in this browser on this device. They are not a backup, not shared with anyone and not synchronised to other devices. Clearing browser data, a private window, or a different browser or computer starts from the beginning.')
