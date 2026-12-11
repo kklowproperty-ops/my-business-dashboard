@@ -3,7 +3,7 @@
 // the state it is unencrypted, per browser and per site, and never uploaded by the page.
 
 import { PREFIX } from '../storage/local-state.js';
-import { cleanCrm, OTHERS, newId, mergeImport, mergeBackup, isClientId } from './model.js';
+import { cleanCrm, OTHERS, newId, mergeImport, mergeBackup, applyRules, isClientId } from './model.js';
 
 export function createCrmStore(storage, prefix = PREFIX) {
   const key = `${prefix}.crm`;
@@ -56,8 +56,11 @@ export function createCrmStore(storage, prefix = PREFIX) {
     deleteGroup(id) {
       if (id === OTHERS) return false;
       const s = read();
-      return write({ ...s, groups: s.groups.filter(g => g.id !== id), contacts: s.contacts.map(c => (c.group === id ? stamp({ ...c, group: OTHERS, sorted: false }) : c)) });
+      return write({ ...s, groups: s.groups.filter(g => g.id !== id), rules: s.rules.filter(r => r.group !== id), contacts: s.contacts.map(c => (c.group === id ? stamp({ ...c, group: OTHERS, sorted: false }) : c)) });
     },
+    // Puts every contact whose name fits a rule into that rule's group.
+    applyRules() { const r = applyRules(read()); return write(r.crm) ? r : null; },
+    setRules(rules) { return write({ ...read(), rules }); },
     importContacts(list) { const r = mergeImport(read(), list); return write(r.crm) ? r : null; },
     restore(backup) { return write(mergeBackup(read(), backup)); },
     setClientId(id) { return !id || isClientId(id) ? write({ ...read(), client_id: id }) : false; },

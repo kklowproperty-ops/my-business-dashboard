@@ -6,7 +6,7 @@ import { pageHead, tile } from '../components.js';
 import { view } from '../view-state.js';
 import { rerender } from '../router.js';
 import { formatDate, isIsoDate } from '../../core/dates.js';
-import { DEFAULT_GROUPS, OTHERS, RECORD_KINDS, REMIND_DAYS, localNow, phoneKey, contactsFromFile, contactsFromPeople, appointmentState, remindDate, isDue, byWhen, isClientId, isTime } from '../../crm/model.js';
+import { builtInName, applyRules, OTHERS, RECORD_KINDS, REMIND_DAYS, localNow, phoneKey, contactsFromFile, contactsFromPeople, appointmentState, remindDate, isDue, byWhen, isClientId, isTime } from '../../crm/model.js';
 import { isConnected, startSignIn, disconnect, fetchContacts, saveTask, deleteTask, redirectUri, whatsappLink, calendarLink, GOOGLE_CONTACTS_PAGE, GOOGLE_TASKS_PAGE, GOOGLE_CONSOLE_PAGE } from '../../crm/google.js';
 import { VOICE_LANGUAGES, voiceSupported, dictate } from '../../crm/voice.js';
 import { tr, tl, getLocale } from '../../i18n/i18n.js';
@@ -18,7 +18,7 @@ const drafts = new Map();
 
 const crm = () => view.crm.read();
 const contactOf = id => view.crm.contact(id);
-export function groupName(g) { return g.name || tr(DEFAULT_GROUPS.find(([id]) => id === g.id)?.[1] || 'Others'); }
+export function groupName(g) { return g.name || tr(builtInName(g.id) || 'Others'); }
 const nameOfGroup = id => groupName(crm().groups.find(g => g.id === id) || { id: OTHERS, name: '' });
 const when = x => `${formatDate(x.date)}${x.time ? ` ${x.time}` : ''}`;
 const remindText = n => (n === 0 ? tr('On the day') : tr('{0} day(s) before', n));
@@ -128,8 +128,53 @@ function contactsTab() {
   };
   const search = h('input', { type: 'search', value: ui.query, placeholder: tr('Name, phone or company…'), 'aria-label': tr('Search contacts'), oninput: e => { ui.query = e.target.value; ui.shown = PAGE; ui.selected.clear(); draw(); } });
   draw();
-  add(root, h('div', { class: 'row crm-search' }, search, h('button', { class: 'btn small', onclick: () => editContact() }, tl('+ Add contact'))), groups, bulk, holder);
+  add(root, h('div', { class: 'row crm-search' }, search, h('button', { class: 'btn small', onclick: () => editContact() }, tl('+ Add contact')), h('button', { class: 'btn small primary', onclick: sortByName }, tl('Sort by name'))), groups, bulk, holder);
   return root;
+}
+
+// Shows what the name rules would do; nothing changes until the viewer agrees.
+function sortByName() {
+  const s = crm(), r = applyRules(s);
+  const name = id => groupName(r.crm.groups.find(g => g.id === id));
+  const total = r.found.reduce((n, [, x]) => n + x, 0);
+  modal(tr('Sort contacts by name'), h('div', {},
+    t('p', tr('{0} of {1} contacts have one of your words in their name. {2} of them change group.', total, s.contacts.length, r.changed)),
+    r.found.length ? h('dl', { class: 'kv' }, ...r.crm.groups.filter(g => r.found.some(([id]) => id === g.id)).map(g => [t('dt', name(g.id)), t('dd', String(r.found.find(([id]) => id === g.id)[1]))])) : null,
+    r.byHand ? t('p', tr('! {0} of them are in a group you confirmed before. They move too.', r.byHand), 'small') : null,
+    r.several.length ? h('details', {}, h('summary', {}, tr('{0} contact(s) fit more than one group: the first rule wins', r.several.length)),
+      h('ul', { class: 'small' }, ...r.several.slice(0, 100).map(x => h('li', {}, `${x.name} → ${name(x.group)}`)))) : null,
+    t('p', tr('All other contacts stay where they are. You can change the words and their order in Import & settings.'), 'small muted')), { actions: [
+    { label: tl('Sort now'), primary: true, onclick: () => {
+      const done = view.crm.applyRules();
+      if (!done) { saved(false); return; }
+      toast(tr('{0} contact(s) sorted by name.', total), { ms: 6000 });
+      Object.assign(ui, { tab: 'contacts', group: '', unsorted: false, query: '', shown: PAGE }); ui.selected.clear();
+      rerender();
+    } }] });
+}
+
+function rulesCard() {
+  const s = crm(), card = h('div', { class: 'card' });
+  const save = rules => { if (saved(view.crm.setRules(rules))) rerender(); };
+  const word = h('input', { type: 'text', maxlength: 40, placeholder: tr('Word in the name'), 'aria-label': tr('Word in the name') });
+  const group = h('select', { 'aria-label': tr('Group') }, h('option', { value: '' }, tr('Choose a group…')), ...groupOptions(''));
+  const addRule = () => {
+    const w = word.value.trim();
+    if (!w || !group.value) { toast(tr('Please enter a word and choose a group.'), { error: true }); return; }
+    if (s.rules.some(r => r.word.toLowerCase() === w.toLowerCase())) { toast(tr('There is already a rule for this word.'), { error: true }); return; }
+    save([...s.rules, { word: w, group: group.value }]);
+  };
+  add(card, t('h2', tr('Sort by name')),
+    t('p', tr('A contact whose name contains the word goes into that group. If several fit, the one higher in the list wins. New imports follow these rules too.')),
+    h('button', { class: 'btn primary', disabled: !s.contacts.length, onclick: sortByName }, tl('Sort by name')),
+    h('details', {}, h('summary', {}, tr('Rules ({0})', s.rules.length)),
+      ...s.rules.map((r, i) => h('div', { class: 'crm-group' }, h('span', {}, h('b', {}, r.word), ` → ${groupName(s.groups.find(g => g.id === r.group) || { id: r.group, name: '' })}`),
+        h('span', { class: 'row' }, i ? h('button', { class: 'btn small ghost', 'aria-label': tr('Move {0} up', r.word), onclick: () => { const x = s.rules.slice(); [x[i - 1], x[i]] = [x[i], x[i - 1]]; save(x); } }, '↑') : null,
+          h('button', { class: 'btn small ghost danger', onclick: () => save(s.rules.filter(x => x !== r)) }, tl('Delete'))))),
+      h('div', { class: 'row crm-search' }, word, group, h('button', { class: 'btn', onclick: addRule }, tl('+ Add rule')))));
+  card.querySelector('details').addEventListener('toggle', e => { ui.rulesOpen = e.target.open; });
+  card.querySelector('details').open = !!ui.rulesOpen;
+  return card;
 }
 
 function editContact(c = null) {
@@ -446,7 +491,7 @@ function setupTab() {
       h('button', { class: 'btn', onclick: () => pickFile('.json,application/json', (_, source) => { const b = JSON.parse(source); if (b?.version !== 1 || !Array.isArray(b.contacts)) throw new Error('not a CRM backup'); if (saved(view.crm.restore(b))) rerender(); }) }, tl('Open a backup…')),
       h('button', { class: 'btn ghost danger', disabled: !s.contacts.length, onclick: clearAll }, tl('Delete all CRM data…'))),
     t('p', tr('The backup file holds names and phone numbers. Keep it private and never put it on GitHub.'), 'small muted'));
-  return h('div', {}, importCard, googleCard, groupsCard, backupCard);
+  return h('div', {}, importCard, rulesCard(), groupsCard, googleCard, backupCard);
 }
 
 function renameGroup(g, taken) {

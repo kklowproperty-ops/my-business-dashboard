@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import ZH from '../src/i18n/zh.js';
 import { memoryStorage, createStateStore, PREFIX } from '../src/storage/local-state.js';
-import { DEFAULT_GROUPS, RECORD_KINDS, blankCrm, cleanCrm, phoneKey, guessGroup, contactsFromCsv, contactsFromVcf, contactsFromFile, contactsFromPeople, mergeImport, mergeBackup, appointmentState, isDue, remindDate, isClientId } from '../src/crm/model.js';
+import { RULE_GROUPS, applyRules, nameHas, DEFAULT_GROUPS, RECORD_KINDS, blankCrm, cleanCrm, phoneKey, guessGroup, contactsFromCsv, contactsFromVcf, contactsFromFile, contactsFromPeople, mergeImport, mergeBackup, appointmentState, isDue, remindDate, isClientId } from '../src/crm/model.js';
 import { createCrmStore } from '../src/crm/store.js';
 import { readReturn, signInUrl, redirectUri, taskBody, calendarLink, whatsappLink, saveTask, deleteTask, fetchContacts, TASKS_SCOPE, CONTACTS_SCOPE } from '../src/crm/google.js';
 
@@ -50,7 +50,7 @@ test('groups are suggested from labels and words, and wait to be checked', () =>
   assert.equal(who(c, 'Demo Aminah').group, 'potential');
   assert.equal(who(c, '虚构 陈先生').group, 'contractor');
   assert.equal(who(c, 'Demo Ben IQI').group, 'iqi');
-  assert.ok(c.every(x => x.sorted === false));
+  assert.deepEqual(c.map(x => x.sorted), [false, false, true], 'a guess waits to be checked; a name rule does not');
   const g = blankCrm().groups;
   const guess = (name, labels = []) => guessGroup({ name, company: '', labels }, g);
   assert.equal(guess('Ren Wei'), 'others', 'a name is not an agent number');
@@ -71,6 +71,27 @@ test('importing again adds nobody twice and keeps the groups chosen by hand', ()
   assert.equal(s.importContacts(fromGoogle('Demo Ben IQI')).added, 0);
   assert.equal(s.importContacts(fromGoogle('Demo Benjamin')).added, 0);
   assert.deepEqual([s.contact(id).name, s.contact(id).group, s.contact(id).labels], ['Demo Benjamin', 'customer', ['Agent']]);
+});
+
+test('name rules sort the contacts already here, in the order of the list', () => {
+  const person = (id, name, group = 'others', sorted = false) => ({ id, name, phones: [], email: '', company: '', labels: [], group, sorted });
+  const crm = cleanCrm({ version: 1, groups: [{ id: 'customer', name: '' }, { id: 'agent', name: '' }, { id: 'iqi', name: '' }, { id: 'g-9', name: 'wtb' }, { id: 'others', name: '' }], records: [], appointments: [], contacts: [
+    person('a', 'KK0 Demo'), person('b', 'Demo kk5 WTB'), person('c', 'Demo WTB', 'customer', true), person('d', '虚构WTR'), person('e', 'WTL Demo'), person('f', 'WTS Demo'),
+    person('g', 'Demo mortgage'), person('h', 'Agent Demo'), person('i', 'Demo IQI'), person('j', 'Demo Management'), person('k', 'Fariqi Demo', 'customer'), person('l', 'KK6 Demo')] });
+  const r = applyRules(crm);
+  const of = Object.fromEntries(r.crm.contacts.map(c => [c.id, c.group]));
+  assert.deepEqual(of, { a: 'auction', b: 'auction', c: 'g-9', d: 'wtr', e: 'wtl', f: 'wts', g: 'mortgage', h: 'agent', i: 'iqi', j: 'management', k: 'customer', l: 'others' });
+  assert.deepEqual([r.changed, r.byHand, r.several], [10, 1, [{ name: 'Demo kk5 WTB', group: 'auction' }]]);
+  assert.equal(r.crm.groups.at(-1).id, 'others');
+  assert.equal(r.crm.groups.filter(g => g.id === 'wtb').length, 0, 'the WTB group made by hand is used');
+  const again = cleanCrm(JSON.parse(JSON.stringify(r.crm)));
+  assert.deepEqual(again.contacts.map(c => c.group), Object.values(of), 'the new groups survive saving');
+  assert.equal(applyRules(again).changed, 0);
+  assert.equal(nameHas('Siqi', 'IQI'), false);
+  const s = createCrmStore(memoryStorage());
+  s.importContacts([{ name: 'WTS Demo New', phones: ['0120000011'], email: '' }]);
+  assert.deepEqual([s.read().contacts[0].group, s.read().contacts[0].sorted], ['wts', true], 'new imports follow the rules');
+  s.setRules([]); assert.deepEqual(s.read().rules, [], 'an empty list stays empty');
 });
 
 test('two people who share an office phone stay two people', () => {
@@ -200,5 +221,5 @@ test('Google requests: create, update, make again, delete, page through contacts
 });
 
 test('built-in group names and record types are translated', () => {
-  assert.deepEqual([...DEFAULT_GROUPS.map(g => g[1]), ...RECORD_KINDS].filter(k => !(k in ZH)), []);
+  assert.deepEqual([...DEFAULT_GROUPS.map(g => g[1]), ...RULE_GROUPS.map(g => g[1]), ...RECORD_KINDS].filter(k => !(k in ZH)), []);
 });

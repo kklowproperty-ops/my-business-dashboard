@@ -16,6 +16,18 @@ export const DEFAULT_GROUPS = Object.freeze([
   ['customer', 'Customer'], ['potential', 'Potential customer'], ['agent', 'Agent'],
   ['contractor', 'Contractor'], ['iqi', 'IQI'], [OTHERS, 'Others'],
 ]);
+// Groups made the first time a name rule needs them: [id, name, other names it may already have].
+export const RULE_GROUPS = Object.freeze([
+  ['auction', 'Auction potential customer', '拍卖潜在顾客'], ['wtb', 'WTB'], ['wtr', 'WTR'], ['wtl', 'WTL'], ['wts', 'WTS'],
+  ['mortgage', 'Mortgage'], ['management', 'Management'],
+]);
+const BUILT_IN = [...DEFAULT_GROUPS, ...RULE_GROUPS];
+export const builtInName = id => BUILT_IN.find(g => g[0] === id)?.[1] || '';
+// "The name contains this word → this group". The first rule that fits wins.
+export const DEFAULT_RULES = Object.freeze([
+  ...['KK0', 'KK1', 'KK2', 'KK3', 'KK4', 'KK5'].map(word => ({ word, group: 'auction' })),
+  ...[['WTB', 'wtb'], ['WTR', 'wtr'], ['WTL', 'wtl'], ['WTS', 'wts'], ['Mortgage', 'mortgage'], ['Agent', 'agent'], ['IQI', 'iqi'], ['Management', 'management']].map(([word, group]) => ({ word, group })),
+]);
 export const RECORD_KINDS = ['WhatsApp', 'Call', 'Meeting', 'Viewing', 'Auction', 'Other'];
 export const REMIND_DAYS = [0, 1, 2, 3, 7];
 
@@ -33,7 +45,7 @@ const isId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(v);
 export const isTime = v => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
 export function blankCrm() {
-  return { version: CRM_VERSION, groups: DEFAULT_GROUPS.map(([id]) => ({ id, name: '' })), contacts: [], records: [], appointments: [], client_id: '' };
+  return { version: CRM_VERSION, groups: DEFAULT_GROUPS.map(([id]) => ({ id, name: '' })), contacts: [], records: [], appointments: [], client_id: '', rules: DEFAULT_RULES.map(r => ({ ...r })) };
 }
 
 function cleanContact(c, groupIds) {
@@ -74,7 +86,7 @@ export function cleanCrm(raw) {
   const groups = uniqueById((Array.isArray(raw.groups) ? raw.groups : []).map(g => {
     if (!isId(g?.id)) return null;
     const name = line(g.name, 40);
-    return name || DEFAULT_GROUPS.some(([id]) => id === g.id) ? { id: g.id, name } : null;
+    return name || builtInName(g.id) ? { id: g.id, name } : null;
   })).slice(0, 50);
   if (groups.length) out.groups = groups;
   if (!out.groups.some(g => g.id === OTHERS)) out.groups.push({ id: OTHERS, name: '' });
@@ -85,6 +97,9 @@ export function cleanCrm(raw) {
   out.records = uniqueById(list('records').map(cleanRecord)).filter(r => people.has(r.contact_id));
   out.appointments = uniqueById(list('appointments').map(cleanAppointment)).filter(a => people.has(a.contact_id));
   out.client_id = isClientId(raw.client_id) ? raw.client_id : '';
+  if (Array.isArray(raw.rules)) {
+    out.rules = raw.rules.map(r => ({ word: line(r?.word, 40), group: r?.group })).filter(r => r.word && (ids.has(r.group) || builtInName(r.group))).slice(0, 100);
+  }
   return out;
 }
 
@@ -95,6 +110,47 @@ export function phoneKey(phone) {
   if (d.startsWith('00')) d = d.slice(2);
   else if (d.startsWith('0')) d = `6${d}`;
   return d.length >= 7 ? d : '';
+}
+
+// ---- name rules ----
+const plainName = v => String(v || '').normalize('NFKC').toLowerCase();
+const LATIN = /[a-z]/;
+// Capitals do not matter. A word in the middle of another word does not count ("Fariqi" is not IQI).
+export function nameHas(name, word) {
+  const n = plainName(name), w = plainName(word).trim();
+  for (let i = w ? n.indexOf(w) : -1; i >= 0; i = n.indexOf(w, i + 1)) if (!i || !LATIN.test(w[0]) || !LATIN.test(n[i - 1])) return true;
+  return false;
+}
+const rulesFor = (name, rules) => rules.filter(r => nameHas(name, r.word));
+
+// The rule's group: the same id, a group of that name made by hand, or a new one before Others.
+function ruleGroup(groups, id) {
+  if (groups.some(g => g.id === id)) return { groups, id };
+  const names = (BUILT_IN.find(g => g[0] === id) || []).slice(1).map(plainName);
+  const same = groups.find(g => g.name && names.includes(plainName(g.name)));
+  if (same) return { groups, id: same.id };
+  const others = g => g.id === OTHERS;
+  return { groups: [...groups.filter(g => !others(g)), { id, name: '' }, ...groups.filter(others)], id };
+}
+
+// What the rules would do to the contacts already here; nothing is saved.
+//   crm: the result; found: [group id, how many]; changed: how many change group;
+//   byHand: of those, how many had a group chosen by hand; several: contacts that fit more than one group.
+export function applyRules(crm, now = new Date().toISOString()) {
+  let groups = crm.groups;
+  const found = new Map(), several = [];
+  let changed = 0, byHand = 0;
+  const contacts = crm.contacts.map(c => {
+    const fit = rulesFor(c.name, crm.rules);
+    if (!fit.length) return c;
+    const g = ruleGroup(groups, fit[0].group);
+    groups = g.groups;
+    found.set(g.id, (found.get(g.id) || 0) + 1);
+    if (new Set(fit.map(r => r.group)).size > 1) several.push({ name: c.name, group: g.id });
+    if (c.group !== g.id) { changed++; if (c.sorted) byHand++; } else if (c.sorted) return c;
+    return { ...c, group: g.id, sorted: true, updated_at: now };
+  });
+  return { crm: { ...crm, groups, contacts }, found: [...found], changed, byHand, several };
 }
 
 // ---- suggesting a group ----
@@ -232,12 +288,20 @@ export function mergeImport(crm, incoming, now = new Date().toISOString()) {
   const finder = contactFinder(contacts);
   const ids = new Set(crm.groups.map(g => g.id));
   const count = { added: 0, updated: 0, same: 0 };
+  let groups = crm.groups;
+  // The viewer's own name rules first, otherwise a guess to be checked.
+  const place = c => {
+    const rule = rulesFor(c.name, crm.rules)[0];
+    if (!rule) { c.group = guessGroup(c, groups); return; }
+    const g = ruleGroup(groups, rule.group);
+    groups = g.groups; c.group = g.id; c.sorted = true;
+  };
   for (const raw of incoming) {
     const c = cleanContact({ ...raw, id: newId('c'), group: OTHERS, created_at: now, updated_at: now }, ids);
     if (!c) continue;
     const old = finder.find(c);
     if (!old) {
-      c.group = guessGroup(c, crm.groups);
+      place(c);
       contacts.push(c); finder.remember(c); count.added++;
       continue;
     }
@@ -247,11 +311,11 @@ export function mergeImport(crm, incoming, now = new Date().toISOString()) {
     if (c.google_id && old.google_id === c.google_id) old.name = c.name;
     for (const k of ['email', 'company', 'note', 'google_id']) old[k] ||= c[k];
     if (c.labels.length) old.labels = c.labels;
-    if (!old.sorted && old.group === OTHERS) old.group = guessGroup(old, crm.groups);
+    if (!old.sorted && (old.group === OTHERS || rulesFor(old.name, crm.rules).length)) place(old);
     if (JSON.stringify(old) === before) count.same++; else { old.updated_at = now; count.updated++; }
     finder.remember(old);
   }
-  return { crm: { ...crm, contacts }, ...count };
+  return { crm: { ...crm, groups, contacts }, ...count };
 }
 
 // Joins a backup from another device: the newer version of each item wins and nothing is
@@ -281,6 +345,7 @@ export function mergeBackup(crm, backup) {
   return cleanCrm({
     version: CRM_VERSION, groups, contacts: [...contacts.values()], records: join(crm.records, other.records),
     appointments: join(crm.appointments, other.appointments), client_id: crm.client_id || other.client_id,
+    rules: JSON.stringify(crm.rules) === JSON.stringify(DEFAULT_RULES) ? other.rules : crm.rules,
   });
 }
 
