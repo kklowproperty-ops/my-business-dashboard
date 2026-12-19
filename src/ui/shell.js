@@ -16,6 +16,7 @@ import { PREFIX } from '../storage/local-state.js';
 const NAV = [
   ['overview', () => tl('Overview')],
   ['crm', () => tl('CRM')],
+  ['lobang', () => 'Get Lobang'],
   ['sales', () => labelTl('sales', 'Sales')],
   ['customers', () => labelTl('customers', 'Customers')],
   ['payments', () => labelTl('payments', 'Payments')],
@@ -78,14 +79,14 @@ export function refreshShell() {
 
 function renderRibbon() {
   const r = $('#ribbon'); r.textContent = '';
-  add(r, ...(view.page === 'crm' ? [h('strong', {}, tr('Your own contacts')), ' · ', tr('Kept on this device. Google is used only for what you press or switch on.')] : [h('strong', {}, tr('Your own Excel')), ' · ', tr('Read on this computer only; nothing is uploaded.')]), ' ',
+  add(r, ...(view.page === 'lobang' ? [h('strong', {}, tr('Your own listing files')), ' · ', tr('Read on this computer; their text is sent to Gemini only when you press Start analysis.')] : view.page === 'crm' ? [h('strong', {}, tr('Your own contacts')), ' · ', tr('Kept on this device. Google is used only for what you press or switch on.')] : [h('strong', {}, tr('Your own Excel')), ' · ', tr('Read on this computer only; nothing is uploaded.')]), ' ',
     view.persistent ? tr('Your changes are saved only in this browser.') : tr('Your changes are not saved in this browser.'), ' ',
     h('a', { href: '#about' }, tr('About this dashboard')));
 }
 
 function renderScenarioBar() {
   const bar = $('#scenario-bar'); bar.textContent = '';
-  if (view.page === 'crm') return; // the CRM does not use the Excel
+  if (view.page === 'crm' || view.page === 'lobang') return; // the CRM and Get Lobang do not use the Excel
   const s = scenario();
   if (!s) { add(bar, h('button', { class: 'btn primary small', onclick: pickExcel }, tl('Choose an Excel file…'))); return; }
   add(bar, h('span', { class: 'scn-file', title: tr('Read {0}', new Date(s.source.loadedAt).toLocaleString()) }, icon('file'), t('span', s.source.fileName)),
@@ -103,7 +104,7 @@ function renderBanner() {
     add(b, tr('This browser does not allow the page to save anything ({0}). The dashboard still works, but changes are lost when you close or reload the page.', view.storageReason || tr('blocked')));
     return;
   }
-  if (view.page === 'crm') return;
+  if (view.page === 'crm' || view.page === 'lobang') return;
   // Say what the file lacks or where records do not line up.
   const warnings = scenario()?.ok ? scenario().issues.filter(i => i.level === 'warning') : [];
   if (warnings.length) {

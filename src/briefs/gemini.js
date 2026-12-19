@@ -86,6 +86,25 @@ export function geminiBodyRequest(model, key, body) {
   };
 }
 
+// Get Lobang (lobang/research.js): one request with any body (for example with the Google
+// Search tool), on Flash and then Flash-Lite when Flash is busy or out of quota.
+// Returns { ok: true, json, text, model } or the problem as postGemini gives it.
+export async function askGeminiBody({ body, key, fetchImpl = (...a) => globalThis.fetch(...a), models = GEMINI_MODELS, timeoutMs = 150_000 }) {
+  let last = { ok: false, kind: 'other', detail: 'no model tried' };
+  for (const model of models) {
+    const { url, init } = geminiBodyRequest(model, key, body);
+    const reply = await postGemini({ url, init, fetchImpl, timeoutMs });
+    if (reply.ok) {
+      const text = answerText(reply.json, { raw: true });
+      if (text) return { ok: true, json: reply.json, text, model: reply.json?.modelVersion || model };
+      return { ok: false, kind: 'blocked', detail: reply.json?.promptFeedback?.blockReason || reply.json?.candidates?.[0]?.finishReason || 'empty answer' };
+    }
+    last = reply;
+    if (!['model', 'quota', 'busy'].includes(reply.kind)) return reply;
+  }
+  return last;
+}
+
 // Google's own words when a quota runs out: which limit (per minute or per day, for which
 // model), its size, and when to try again. Shown to the viewer as Google gave it.
 export function quotaInfo(json) {

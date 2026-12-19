@@ -22,6 +22,8 @@ import { renderChat } from './ui/pages/chat.js';
 import { renderAbout } from './ui/pages/about.js';
 import { renderCrm, afterSignIn, startDailyImport } from './ui/pages/crm.js';
 import { createCrmStore } from './crm/store.js';
+import { createLobangStore } from './lobang/store.js';
+import { renderLobang } from './ui/pages/lobang.js';
 import { finishSignIn } from './crm/google.js';
 import { renderExcelStart, restoreWorkbook, pickExcel, forgetExcel, pendingMatch, renderMatchPage } from './ui/pages/excel.js';
 
@@ -49,6 +51,7 @@ function boot() {
   if (persistent) adoptSharedSettings(storage);
   view.store = createStateStore(storage);
   view.crm = createCrmStore(storage);
+  view.lobang = createLobangStore(storage);
   view.persistent = persistent;
   view.storageReason = reason;
   const prefs = view.store.prefs();
@@ -59,6 +62,7 @@ function boot() {
 
   registerPage('overview', guarded(renderOverview));
   registerPage('crm', renderCrm);
+  registerPage('lobang', renderLobang);
   registerPage('sales', guarded(renderSales));
   registerPage('customers', guarded(renderCustomers));
   registerPage('payments', guarded(renderPayments));

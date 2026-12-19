@@ -56,7 +56,8 @@ test('the app connects only to Gemini and the CRM\'s Google services, each from 
     if (!f.endsWith(GEMINI_MODULE) && !f.endsWith(CRM_MODULE)) assert.doesNotMatch(text, /\bfetch\s*\(/, `${rel}: only gemini.js and crm/google.js may make requests`);
     // gemini.js names the Gemini API; index.html allows it in its Content-Security-Policy. Nothing else.
     const allowed = f.endsWith(GEMINI_MODULE) ? [GEMINI] : f.endsWith(CRM_MODULE) ? [...CRM_HOSTS, ...CRM_LINKS] : f.endsWith(path.join('src', 'index.html')) ? [GEMINI, ...CRM_HOSTS] : [];
-    const urls = (text.match(/https?:\/\/[^\s'"`)<;]+/g) || []).filter(u => u !== 'http://www.w3.org/2000/svg' && !allowed.includes(u));
+    // XML namespace names (SVG icons, the Word report in lobang/docx.js) are never requested.
+    const urls = (text.match(/https?:\/\/[^\s'"`)<;]+/g) || []).filter(u => !NAMESPACES.test(u) && !allowed.includes(u));
     assert.deepEqual(urls, [], `${rel} contains web addresses`);
   }
   const crm = readFileSync(path.join(root, CRM_MODULE), 'utf8');
